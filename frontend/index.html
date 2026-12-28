@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SolarSure Dashboard</title>
+<link rel="stylesheet" href="/css/style.css">
+<script src="/vendor/chart.umd.js"></script>
+<script type="module" src="/vendor/model-viewer.min.js"></script>
+</head><body>
+<div class="app">
+<aside class="side">
+  <div class="brand"><div class="logo">☼</div><div class="brandcopy"><b>SolarSure</b><small>ENERGY INTELLIGENCE</small></div></div>
+  <div><div class="label">WORKSPACE · OPENS IN NEW TAB</div>
+    <nav class="nav">
+      <button class="active" data-go="overview">▦ &nbsp; <span class="navtext">Overview</span></button>
+      <button data-go="twin">⌂ &nbsp; <span class="navtext">Building Digital Twin</span></button>
+      <button data-go="loads">◉ &nbsp; <span class="navtext">Load Control</span></button>
+      <button data-go="analytics">⌁ &nbsp; <span class="navtext">Energy Analytics</span></button>
+      <button data-go="health">♧ &nbsp; <span class="navtext">Alerts &amp; Health</span></button>
+    </nav></div>
+  <div class="foot" id="sideFoot">Connecting…</div>
+</aside>
+
+<main>
+<header class="top">
+  <div>
+    <div class="eyebrow">BUILDING ENERGY MANAGEMENT SYSTEM</div>
+    <h1>Energy overview</h1>
+    <div class="muted">Real-time solar generation, building demand and grid exchange from your ESP32 node.</div>
+  </div>
+  <div class="top-actions"><a class="pill" data-conn-chip href="/panel/health" target="_blank" rel="noopener"><span class="dot"></span>Connecting…</a></div>
+</header>
+
+<!-- ESP32 connection status -->
+<section class="card conn s-server_down" id="conn">
+  <div class="conn-main">
+    <div class="orb" id="orb">⌁</div>
+    <div><div class="conn-title" id="connTitle">Connecting…</div><div class="conn-sub" id="connSub"></div></div>
+  </div>
+  <div class="facts" id="facts"></div>
+  <div class="setup" id="setup" hidden></div>
+</section>
+
+<section class="grid metrics">
+  <article class="card" id="kSolar"><div class="mhead">Solar generation <span class="mico">☀</span></div><div class="value"><span id="solar">--</span> <span class="unit" id="solarU">kW</span></div><div class="footnote" id="solarN">PV output</div></article>
+  <article class="card" id="kLoad"><div class="mhead">Building load <span class="mico">⌂</span></div><div class="value"><span id="load">--</span> <span class="unit" id="loadU">kW</span></div><div class="footnote" id="loadN">Current connected demand</div></article>
+  <article class="card" id="kImp"><div class="mhead">Grid import <span class="mico">ϟ</span></div><div class="value"><span id="imp">--</span> <span class="unit" id="impU">kW</span></div><div class="footnote" id="impN">Power drawn from grid</div></article>
+  <article class="card" id="kExp"><div class="mhead">Grid export <span class="mico">↗</span></div><div class="value"><span id="exp">--</span> <span class="unit" id="expU">kW</span></div><div class="footnote" id="expN">Power sent to grid</div></article>
+</section>
+
+<section class="grid main-grid">
+  <article class="card">
+    <div class="ctop"><div><h2>Energy performance</h2><p>Live solar generation and building demand</p></div>
+      <select class="select" id="range">
+        <option value="15m">Live · last 15 min</option><option value="1h">Last hour</option>
+        <option value="today" selected>Today</option><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option>
+      </select></div>
+    <div class="chart"><canvas id="chart"></canvas></div>
+    <div class="footnote" id="chartHint" style="margin-top:8px"></div>
+  </article>
+  <article class="card">
+    <div class="ctop"><div><h2>Energy flow</h2><p>Instantaneous power summary</p></div><span class="mico">⇄</span></div>
+    <div class="flow">
+      <div class="flowrow"><span class="ficon">☀</span><div class="fcopy"><b>Solar PV</b><small>Generation</small></div><div class="fval" id="fsolar">--</div></div>
+      <div class="flowrow"><span class="ficon">⌂</span><div class="fcopy"><b>Building loads</b><small>Consumption</small></div><div class="fval" id="fload">--</div></div>
+      <div class="flowrow"><span class="ficon">↗</span><div class="fcopy"><b>Grid export</b><small>Power sent to grid</small></div><div class="fval" id="fexp">--</div></div>
+      <div class="flowrow"><span class="ficon">ϟ</span><div class="fcopy"><b>Grid import</b><small>Power drawn from grid</small></div><div class="fval" id="fimp">--</div></div>
+    </div>
+    <div class="note" id="flowNote">Waiting for data.</div>
+  </article>
+</section>
+
+<section class="grid solar-ml-grid">
+  <article class="card">
+    <div class="ctop"><div><h2>Solar Generation Prediction</h2><p>Extra Trees ML forecast · 15-minute intervals</p></div><span class="mico">☀</span></div>
+    <div class="chart ml-chart"><canvas id="solarPredictionChart"></canvas></div>
+    <div class="footnote ml-hint" id="solarPredictionHint">Loading model forecast…</div>
+  </article>
+  <article class="card">
+    <div class="ctop"><div><h2>Actual vs Predicted Output</h2><p>Actual generation follows the forecast as readings arrive</p></div><span class="mico">↗</span></div>
+    <div class="chart ml-chart"><canvas id="solarActualChart"></canvas></div>
+    <div class="footnote ml-hint" id="solarActualHint">Loading comparison…</div>
+  </article>
+</section>
+
+<section class="card twin-card">
+  <div><div class="eyebrow">3D VISUALIZATION</div><h2 style="margin:7px 0">Building Digital Twin</h2>
+    <p class="muted">Open the interactive 3D house or colony model. Drag to rotate, scroll to zoom.</p>
+    <p><a class="link" href="/house-twin" target="_blank" rel="noopener">Open House Digital Twin ↗</a> &nbsp;·&nbsp; <a class="link" href="/colony-twin" target="_blank" rel="noopener">Open Colony Digital Twin ↗</a></p></div>
+  <div class="twin-preview"><model-viewer src="/interior.glb" alt="Interactive 3D house model" camera-controls touch-action="pan-y" shadow-intensity="1" exposure="1.15" environment-image="neutral" camera-orbit="35deg 63deg 70%" field-of-view="30deg"></model-viewer></div>
+</section>
+<div class="disclaimer">SolarSure Live · Values come from the ESP32 node. Nothing on this page is simulated unless a "TEST DATA" badge is shown.</div>
+</main></div>
+
+<script src="/js/common.js"></script>
+<script>
+const $ = SS.$;
+const live = livePowerChart($('chart'), $('range'), $('chartHint'));
+SS.onReading((l) => live.push(l));\ninitSolarMLCharts();
+
+const TXT = {
+  online:  ['⌁', 'ESP32 is connected', (v) => `Receiving live data · last reading ${SS.ago(v.age)}`],
+  offline: ['✕', 'ESP32 is disconnected', (v) => `No data for ${SS.dur(v.age)} (limit ${Math.round(v.st.stale_after_s)}s). Values below are the last known readings. Check the node's power and Wi-Fi.`],
+  waiting: ['…', 'Waiting for the ESP32', () => 'No reading has been received yet. Power on the node and point it at this server.'],
+  server_down: ['!', 'Cannot reach the SolarSure server', () => 'This page lost its link to the backend, so the ESP32 status is unknown. Check that the server is still running.'],
+};
+
+function fact(label, html) { return `<div class="fact"><small>${label}</small><b>${html}</b></div>`; }
+
+function renderConn(v) {
+  const [icon, title, sub] = TXT[v.link];
+  $('conn').className = `card conn s-${v.link}`;
+  $('orb').textContent = icon;
+  $('connTitle').innerHTML = SS.esc(title) + (v.st.simulated && v.link !== 'waiting' ? ' &nbsp;<span class="badge test">TEST DATA</span>' : '');
+  $('connSub').textContent = sub(v);
+  const st = v.st, has = !!st.last_seen;
+  $('facts').innerHTML = has ? [
+    fact('Device', SS.esc(st.device_id || '--')),
+    fact('IP address', SS.esc(st.ip || '--')),
+    fact('Wi-Fi signal', st.rssi == null ? '--' : `${SS.bars(st.rssi)}${st.rssi} dBm`),
+    fact('Last data', v.link === 'online' ? SS.ago(v.age) : `<span class="${v.link === 'offline' ? 'red' : ''}">${SS.ago(v.age)}</span>`),
+    fact('Node uptime', v.link === 'online' ? SS.dur(st.uptime_s) : '--'),
+    fact('Send rate', v.link === 'online' ? `${st.readings_per_min}/min` : '--'),
+    fact('Firmware', SS.esc(st.fw || '--')),
+    fact('Readings stored', (st.readings_total || 0).toLocaleString()),
+  ].join('') : '';
+  const setup = $('setup');
+  if (v.link === 'waiting' && SS.config) {
+    setup.hidden = false;
+    setup.innerHTML = `Set this in the ESP32 firmware: <code>${SS.esc(SS.config.ingest_url)}</code> &nbsp;· same Wi-Fi network as this PC · allow port <b>${SS.config.port}</b> through the Windows firewall.` +
+      (SS.config.token_required ? ' · The server requires an API token (<code>X-SolarSure-Token</code> header).' : '');
+  } else setup.hidden = true;
+}
+
+function renderValues(v) {
+  const l = v.latest, on = v.link === 'online';
+  const setK = (id, card, kw, note) => {
+    const p = SS.power(l ? kw : null);
+    $(id).textContent = p.v; $(id + 'U').textContent = p.u;
+    $(card).classList.toggle('stale', !on);
+    $(id + 'N').innerHTML = note;
+  };
+  const stamp = !l ? 'No data yet' : on ? `<span class="green">● Live</span> · updated ${SS.ago(v.age)}` : `<span class="amber">Last known value</span> · ${SS.ago(v.age)}`;
+  const derived = l && l.grid_derived ? ' <span class="badge derived">DERIVED</span>' : '';
+  setK('solar', 'kSolar', l?.solar_kw, stamp);
+  setK('load', 'kLoad', l?.load_kw, !l ? 'No data yet' : on ? 'Current connected demand' : stamp);
+  setK('imp', 'kImp', l?.grid_import_kw, (l ? (l.grid_derived ? 'Load − solar (no grid meter)' : 'Measured by grid meter') : 'No data yet') + derived);
+  setK('exp', 'kExp', l?.grid_export_kw, (l ? (l.grid_derived ? 'Solar − load (no grid meter)' : 'Measured by grid meter') : 'No data yet') + derived);
+  $('fsolar').textContent = SS.powerText(l?.solar_kw); $('fload').textContent = SS.powerText(l?.load_kw);
+  $('fexp').textContent = SS.powerText(l?.grid_export_kw); $('fimp').textContent = SS.powerText(l?.grid_import_kw);
+  const n = $('flowNote');
+  if (!l) { n.className = 'note'; n.textContent = 'Waiting for the first reading from the ESP32.'; }
+  else if (!on) { n.className = 'note bad'; n.textContent = 'The node is not sending data. Figures are frozen at the last reading and are not current.'; }
+  else if (l.grid_derived) { n.className = 'note warn'; n.textContent = 'No grid meter is reporting, so import/export are derived from load − solar. Add a grid-side sensor for measured values.'; }
+  else { n.className = 'note'; n.textContent = 'All values measured by the ESP32 node.'; }
+}
+
+SS.onUpdate((v) => {
+  renderConn(v); renderValues(v);
+  document.title = `${v.link === 'online' ? '● ' : ''}SolarSure · ${SS.label(v.link)}`;
+  $('sideFoot').innerHTML = `<span class="s-${v.link}"><span class="dot"></span> ${SS.label(v.link)}</span><br>${v.link === 'online' ? 'Live readings are streaming in.' : v.link === 'offline' ? 'Data is stale.' : v.link === 'waiting' ? 'No hardware has reported yet.' : 'Backend not reachable.'}`;
+});
+SS.start();
+</script>
+</body></html>

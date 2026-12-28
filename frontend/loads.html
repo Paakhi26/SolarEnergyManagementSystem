@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SolarSure · Load Control</title>
+<link rel="stylesheet" href="/css/style.css">
+<script src="/vendor/chart.umd.js"></script>
+</head><body>
+<main class="solo">
+<header class="top">
+  <div><div class="eyebrow">SOLARSURE · ENERGY INTELLIGENCE</div><h1>Load Control</h1><div class="muted">Live room-wise power, today's energy and relay status.</div></div>
+  <div class="top-actions"><a class="pill" data-conn-chip href="/panel/health"><span class="dot"></span>Connecting…</a><a class="btn" href="/">← Back to Overview</a></div>
+</header>
+<div class="grid metrics three">
+  <article class="card" id="m1"><div class="muted">Measured room load now</div><div class="value" id="tot">--</div><div class="footnote" id="totN">Sum of room channels reported by the node</div></article>
+  <article class="card"><div class="muted">Room energy today</div><div class="value" id="kwh">--</div><div class="footnote">Integrated from live room power readings</div></article>
+  <article class="card"><div class="muted">Relays ON</div><div class="value" id="relays">--</div><div class="footnote" id="relN"></div></article>
+</div>
+<div class="grid layout">
+  <section class="card"><h2>Rooms</h2><p class="muted" id="ctlNote"></p><div id="roomList"></div></section>
+  <section class="card"><h2>Energy consumed by room</h2><p class="muted">Today, kWh (measured)</p><div class="chart"><canvas id="roomChart"></canvas></div><div class="note" id="peakNote">Waiting for data.</div></section>
+</div>
+</main>
+<script src="/js/common.js"></script>
+<script>
+const $ = SS.$;
+let energy = {}, rendered = '';
+const chart = new Chart($('roomChart'), { type: 'bar',
+  data: { labels: [], datasets: [{ data: [], backgroundColor: ['#55d6e8', '#719cff', '#55d6a0', '#ffbd69', '#b9a0ff', '#5fc7b2'], borderRadius: 5 }] },
+  options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.parsed.y.toFixed(3)} kWh` } } },
+    scales: { x: { ticks: { color: '#91a6bf' }, grid: { display: false } }, y: { beginAtZero: true, title: { display: true, text: 'kWh', color: '#91a6bf' }, ticks: { color: '#91a6bf' }, grid: { color: '#20364c' } } } } });
+
+async function loadEnergy() {
+  try {
+    energy = (await (await fetch('/api/summary', { cache: 'no-store' })).json()).rooms_today || {};
+    const rooms = SS.config?.rooms || [];
+    chart.data.labels = rooms.map((r) => r.name);
+    chart.data.datasets[0].data = rooms.map((r) => energy[r.id] || 0);
+    chart.update('none');
+    const tot = Object.values(energy).reduce((a, b) => a + b, 0);
+    $('kwh').innerHTML = `${tot.toFixed(3)} <span class="unit">kWh</span>`;
+    const top = rooms.map((r) => [r.name, energy[r.id] || 0]).sort((a, b) => b[1] - a[1])[0];
+    $('peakNote').textContent = top && top[1] > 0 ? `Highest use today: ${top[0]} (${top[1].toFixed(3)} kWh).` : 'No room-level power has been reported by the node today.';
+  } catch (e) {}
+}
+setInterval(loadEnergy, 15000);
+
+async function toggle(id, on) {
+  const r = await fetch(`/api/relays/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) });
+  if (!r.ok) alert((await r.json()).error || 'Command failed');
+}
+window.toggle = toggle;
+
+SS.onUpdate((v) => {
+  const cfg = SS.config; if (!cfg) return;
+  const on = v.link === 'online', ctl = cfg.control_enabled;
+  $('ctlNote').textContent = ctl
+    ? 'Relay switches send a command to the ESP32, which applies it on its next report. State shown is confirmed by the node.'
+    : 'Relay control is disabled (safe default). Start the server with SOLARSURE_ENABLE_CONTROL=1 to switch relays from here. Status below is read-only.';
+  const watts = cfg.rooms.map((r) => v.rooms[r.id]?.watts).filter((w) => w != null);
+  $('m1').classList.toggle('stale', !on);
+  $('tot').innerHTML = watts.length ? `${(watts.reduce((a, b) => a + b, 0) / 1000).toFixed(2)} <span class="unit">kW</span>` : '--';
+  $('totN').textContent = watts.length ? `${watts.length} of ${cfg.rooms.length} rooms reporting` : 'No room channels reported by the node yet';
+  const rel = cfg.rooms.filter((r) => v.rooms[r.id]?.relay_reported != null);
+  $('relays').textContent = rel.length ? `${rel.filter((r) => v.rooms[r.id].relay_reported).length} / ${rel.length}` : '--';
+  $('relN').textContent = rel.length ? 'Confirmed by the ESP32' : 'Node reports no relays';
+
+  const html = cfg.rooms.map((r) => {
+    const d = v.rooms[r.id] || {}, hasW = d.watts != null, hasR = d.relay_reported != null;
+    const pending = ctl && d.relay_desired != null && hasR && d.relay_desired !== d.relay_reported;
+    const btn = hasR
+      ? `<button class="switch ${d.relay_reported ? 'on' : ''}" ${ctl && on ? '' : 'disabled'} onclick="toggle('${r.id}', ${!d.relay_reported})">${d.relay_reported ? '● ON' : '○ OFF'}</button>
+         <div class="status" style="color:${pending ? 'var(--amber)' : d.relay_reported ? 'var(--green)' : 'var(--muted)'}">${pending ? 'PENDING…' : d.relay_reported ? 'CONFIRMED ON' : 'CONFIRMED OFF'}</div>`
+      : '<div class="status" style="color:var(--muted)">NO RELAY</div>';
+    return `<div class="room"><div><b>${SS.esc(r.name)}</b><small>${SS.esc(r.description || '')}</small>
+      <small>Today: <strong>${(energy[r.id] || 0).toFixed(3)} kWh</strong></small></div>
+      <div style="text-align:right"><div class="watts" style="${on ? '' : 'opacity:.4'}">${hasW ? SS.powerText(d.watts / 1000) : '<span class="muted">No sensor</span>'}</div>${btn}</div></div>`;
+  }).join('');
+  if (html !== rendered) { $('roomList').innerHTML = html; rendered = html; }
+});
+SS.start();
+SS.S && (async () => { while (!SS.config) await new Promise((r) => setTimeout(r, 200)); loadEnergy(); })();
+</script></body></html>

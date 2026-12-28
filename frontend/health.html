@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SolarSure · Alerts &amp; Health</title>
+<link rel="stylesheet" href="/css/style.css">
+</head><body>
+<main class="solo">
+<header class="top">
+  <div><div class="eyebrow">SOLARSURE · ENERGY INTELLIGENCE</div><h1>Alerts &amp; Health</h1><div class="muted">Live ESP32 connection, data freshness and event history.</div></div>
+  <div class="top-actions"><a class="pill" data-conn-chip href="/panel/health"><span class="dot"></span>Connecting…</a><a class="btn" href="/">← Back to Overview</a></div>
+</header>
+<div class="grid metrics">
+  <article class="card"><div class="muted">Dashboard server</div><div class="value" id="hServer">--</div><div class="footnote">Backend link to this browser</div></article>
+  <article class="card"><div class="muted">ESP32 node</div><div class="value" id="hNode">--</div><div class="footnote" id="hNodeN"></div></article>
+  <article class="card"><div class="muted">Wi-Fi signal at node</div><div class="value" id="hWifi">--</div><div class="footnote" id="hWifiN"></div></article>
+  <article class="card"><div class="muted">Data freshness</div><div class="value" id="hFresh">--</div><div class="footnote" id="hFreshN"></div></article>
+</div>
+<div class="grid layout">
+  <section class="card"><h2>System checklist</h2><div id="checks"></div></section>
+  <section class="card"><h2>Node details</h2><div id="details" class="facts" style="margin-top:12px"></div>
+    <div class="note" id="detNote">The node is judged connected only while fresh readings keep arriving; a healthy sensor still needs validating against a trusted meter.</div></section>
+</div>
+<section class="card" style="margin-top:14px"><h2>Event log</h2><p class="muted">Connects, disconnects, reboots and warnings (newest first)</p>
+  <div class="tablewrap"><table><thead><tr><th>Time</th><th>Level</th><th>Event</th></tr></thead><tbody id="events"><tr><td colspan="3" class="muted">Loading…</td></tr></tbody></table></div></section>
+</main>
+<script src="/js/common.js"></script>
+<script>
+const $ = SS.$;
+const row = (cls, icon, t, s) => `<div class="healthrow"><div class="icon ${cls}">${icon}</div><div><b>${t}</b><small>${s}</small></div></div>`;
+const colour = { online: 'var(--green)', offline: 'var(--red)', waiting: 'var(--amber)', server_down: 'var(--muted)' };
+
+SS.onUpdate((v) => {
+  const st = v.st, c = colour[v.link];
+  $('hServer').innerHTML = v.link === 'server_down' ? '<span class="red">DOWN</span>' : '<span class="green">OK</span>';
+  $('hNode').innerHTML = `<span style="color:${c}">${{ online: 'ONLINE', offline: 'OFFLINE', waiting: 'NEVER SEEN', server_down: 'UNKNOWN' }[v.link]}</span>`;
+  $('hNodeN').textContent = st.device_id ? `${st.device_id} · ${st.ip || ''}` : 'No node has reported yet';
+  const r = st.rssi;
+  $('hWifi').innerHTML = r == null ? '--' : `${SS.bars(r)}<span style="font-size:22px">${r} dBm</span>`;
+  $('hWifiN').textContent = r == null ? '' : r >= -67 ? 'Good' : r >= -75 ? 'Fair — consider moving the node or router' : 'Weak — expect dropouts';
+  $('hFresh').innerHTML = v.age == null ? '--' : `<span style="color:${c}">${SS.ago(v.age)}</span>`;
+  $('hFreshN').textContent = st.stale_after_s ? `Offline after ${Math.round(st.stale_after_s)}s without data` : '';
+
+  const sensors = st.sensors || {};
+  const checks = [
+    v.link === 'server_down' ? row('bad', '✕', 'Flask dashboard server', 'This page cannot reach the backend.') : row('', '✓', 'Flask dashboard server', 'Reachable; live stream active.'),
+    v.link === 'online' ? row('', '✓', 'ESP32 connection', `Sending readings (${st.readings_per_min}/min).`)
+      : v.link === 'offline' ? row('bad', '✕', 'ESP32 connection', `No data for ${SS.dur(v.age)}. Check node power, Wi-Fi credentials and that the server IP hasn't changed.`)
+      : v.link === 'waiting' ? row('warn', '!', 'ESP32 connection', `No reading received yet. Node must POST to <code>${SS.esc(SS.config?.ingest_url || '')}</code>.`)
+      : row('warn', '?', 'ESP32 connection', 'Unknown while the server is unreachable.'),
+    r != null && r <= -80 ? row('warn', '!', 'Wi-Fi quality', `Weak signal (${r} dBm).`) : r != null ? row('', '✓', 'Wi-Fi quality', `${r} dBm.`) : '',
+    ...Object.entries(sensors).map(([k, s]) => s === 'ok' ? row('', '✓', `Sensor: ${SS.esc(k)}`, 'Node reports the sensor responding.') : row('bad', '✕', `Sensor: ${SS.esc(k)}`, `Node reports: ${SS.esc(s)}. Check wiring / I²C address.`)),
+    st.simulated ? row('warn', '!', 'Test data', 'The node is flagged as simulated — figures are NOT from real sensors.') : '',
+    v.latest?.grid_derived ? row('warn', '!', 'Grid import/export', 'Derived from load − solar. A grid-side meter is needed for measured values.') : '',
+  ].join('');
+  $('checks').innerHTML = checks;
+
+  const f = (l, h) => `<div class="fact"><small>${l}</small><b>${h}</b></div>`;
+  $('details').innerHTML = st.last_seen ? [
+    f('Device ID', SS.esc(st.device_id || '--')), f('Chip', SS.esc(st.chip || '--')), f('Firmware', SS.esc(st.fw || '--')), f('IP address', SS.esc(st.ip || '--')),
+    f('Uptime', v.link === 'online' ? SS.dur(st.uptime_s) : '--'), f('Free heap', st.free_heap != null ? `${(st.free_heap / 1024).toFixed(1)} KB` : '--'),
+    f('Send interval', st.interval_ms ? `${(st.interval_ms / 1000).toFixed(1)} s` : '--'), f('Data source', SS.esc(st.source || '--')),
+    f('First seen', st.first_seen ? new Date(st.first_seen * 1000).toLocaleString() : '--'), f('Readings stored', (st.readings_total || 0).toLocaleString()),
+  ].join('') : '<span class="muted">No node data yet.</span>';
+});
+
+const ICON = { ok: '<span class="green">● OK</span>', info: '<span style="color:var(--cyan)">● INFO</span>', warn: '<span class="amber">● WARN</span>', error: '<span class="red">● ERROR</span>' };
+async function events() {
+  try {
+    const ev = await (await fetch('/api/events?limit=60', { cache: 'no-store' })).json();
+    $('events').innerHTML = ev.length ? ev.map((e) => `<tr><td>${new Date(e.ts * 1000).toLocaleString()}</td><td>${ICON[e.level] || e.level}</td><td>${SS.esc(e.message)}</td></tr>`).join('')
+      : '<tr><td colspan="3" class="muted">No events yet.</td></tr>';
+  } catch (e) {}
+}
+events(); setInterval(events, 5000);
+SS.onUpdate(() => {}); SS.start();
+</script></body></html>

@@ -1,0 +1,8 @@
+[
+  {"id": "r1", "name": "Living Room", "description": "Light + TV"},
+  {"id": "r2", "name": "Bedroom 1",   "description": "Light + Fan"},
+  {"id": "r3", "name": "Bedroom 2",   "description": "Light"},
+  {"id": "r4", "name": "Kitchen",     "description": "Lights + Appliances"},
+  {"id": "r5", "name": "Bathroom",    "description": "Light + Exhaust"},
+  {"id": "r6", "name": "Study Room",  "description": "Light + Laptop"}
+]

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SolarSure · Energy Analytics</title>
+<link rel="stylesheet" href="/css/style.css">
+<script src="/vendor/chart.umd.js"></script>
+</head><body>
+<main class="solo">
+<header class="top">
+  <div><div class="eyebrow">SOLARSURE · ENERGY INTELLIGENCE</div><h1>Energy Analytics</h1><div class="muted">Energy totals integrated from the ESP32's live power readings.</div></div>
+  <div class="top-actions"><a class="pill" data-conn-chip href="/panel/health"><span class="dot"></span>Connecting…</a><a class="btn" href="/">← Back to Overview</a></div>
+</header>
+<div class="grid metrics">
+  <article class="card"><div class="muted">Solar energy today</div><div class="value" id="eSolar">--</div><div class="footnote" id="pSolar">Peak: --</div></article>
+  <article class="card"><div class="muted">Consumption today</div><div class="value" id="eLoad">--</div><div class="footnote" id="pLoad">Peak: --</div></article>
+  <article class="card"><div class="muted">Grid import / export today</div><div class="value" id="eGrid">--</div><div class="footnote" id="gN">Import · Export</div></article>
+  <article class="card"><div class="muted">Solar self-use today</div><div class="value" id="self">--</div><div class="footnote">Share of solar energy not exported</div></article>
+</div>
+<div class="grid layout">
+  <section class="card">
+    <div class="ctop"><div><h2>Power history</h2><p>Solar, load and grid power</p></div>
+      <select class="select" id="range"><option value="1h">Last hour</option><option value="today" selected>Today</option><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option></select></div>
+    <div class="chart"><canvas id="chart"></canvas></div><div class="footnote" id="chartHint" style="margin-top:8px"></div>
+  </section>
+  <section class="card"><h2>Last 7 days</h2><p class="muted">Daily energy (kWh)</p><div class="chart"><canvas id="weekChart"></canvas></div></section>
+</div>
+<section class="card" style="margin-top:14px"><h2>Estimated bill (month to date)</h2>
+  <div id="bill" style="margin-top:10px">Loading…</div>
+  <div class="note warn">Uses <b>placeholder</b> rates (set <code>SOLARSURE_IMPORT_RATE</code>, <code>SOLARSURE_EXPORT_CREDIT</code>, <code>SOLARSURE_FIXED_CHARGES</code>). It is not an official bill and ignores slabs, taxes and net-metering rules. Grid energy is only accurate if a real grid meter reports it; otherwise it is derived from load − solar.</div>
+</section>
+</main>
+<script src="/js/common.js"></script>
+<script>
+const $ = SS.$;
+const live = livePowerChart($('chart'), $('range'), $('chartHint'));
+SS.onReading((l) => live.push(l));
+const week = new Chart($('weekChart'), { type: 'bar',
+  data: { labels: [], datasets: [
+    { label: 'Solar', data: [], backgroundColor: '#55d6e8', borderRadius: 4 }, { label: 'Load', data: [], backgroundColor: '#719cff', borderRadius: 4 },
+    { label: 'Import', data: [], backgroundColor: '#ffbd69', borderRadius: 4 }, { label: 'Export', data: [], backgroundColor: '#55d6a0', borderRadius: 4 }] },
+  options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#b8c9dc', boxWidth: 10 } } },
+    scales: { x: { ticks: { color: '#91a6bf' }, grid: { display: false } }, y: { beginAtZero: true, ticks: { color: '#91a6bf' }, grid: { color: '#20364c' } } } } });
+const kwh = (v) => `${v.toFixed(v < 10 ? 3 : 2)} <span class="unit">kWh</span>`;
+const hhmm = (ts) => ts ? new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+
+async function refresh() {
+  try {
+    const s = await (await fetch('/api/summary', { cache: 'no-store' })).json(), t = s.today;
+    $('eSolar').innerHTML = kwh(t.solar_kwh); $('eLoad').innerHTML = kwh(t.load_kwh);
+    $('eGrid').innerHTML = `${t.import_kwh.toFixed(2)} / ${t.export_kwh.toFixed(2)} <span class="unit">kWh</span>`;
+    $('self').innerHTML = t.solar_kwh > 0.0005 ? `${Math.max(0, (1 - t.export_kwh / t.solar_kwh) * 100).toFixed(0)} <span class="unit">%</span>` : '--';
+    $('pSolar').textContent = s.peak_solar ? `Peak: ${SS.powerText(s.peak_solar.kw)} at ${hhmm(s.peak_solar.ts)}` : 'Peak: --';
+    $('pLoad').textContent = s.peak_load ? `Peak: ${SS.powerText(s.peak_load.kw)} at ${hhmm(s.peak_load.ts)}` : 'Peak: --';
+    week.data.labels = s.week.map((d) => new Date(d.day + 'T00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric' }));
+    ['solar_kwh', 'load_kwh', 'import_kwh', 'export_kwh'].forEach((k, i) => (week.data.datasets[i].data = s.week.map((d) => d[k])));
+    week.update('none');
+    const b = await (await fetch('/api/bill', { cache: 'no-store' })).json();
+    $('bill').innerHTML = b.available
+      ? `<div class="facts"><div class="fact"><small>Period start</small><b>${b.period_start}</b></div><div class="fact"><small>Imported</small><b>${b.import_kwh} kWh</b></div><div class="fact"><small>Exported</small><b>${b.export_kwh} kWh</b></div><div class="fact"><small>Estimate (placeholder)</small><b class="amber">₹ ${b.estimated_amount.toFixed(2)}</b></div></div>`
+      : (b.message || 'Not available yet.');
+  } catch (e) {}
+}
+refresh(); setInterval(refresh, 10000);
+SS.onUpdate((v) => { $('gN').textContent = v.latest?.grid_derived ? 'Import · Export (derived: load − solar)' : 'Import · Export'; });
+SS.start();
+</script></body></html>
